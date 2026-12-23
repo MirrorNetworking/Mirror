@@ -54,6 +54,9 @@ namespace Mirror.Discovery
 
         public long ServerId { get; private set; }
 
+        // wait a little before listening again after an unexpected error
+        const int ListenErrorDelayMs = 50;
+
         protected UdpClient serverUdpClient;
         protected UdpClient clientUdpClient;
 
@@ -179,18 +182,32 @@ namespace Mirror.Discovery
         public async Task ServerListenAsync()
         {
             BeginMulticastLock();
-            while (true)
+
+            // only listen on the socket we started with.
+            // Shutdown() sets it to null, and restarting replaces it.
+            // https://github.com/MirrorNetworking/Mirror/issues/4134
+            UdpClient udpClient = serverUdpClient;
+            while (udpClient != null && udpClient == serverUdpClient)
             {
                 try
                 {
-                    await ReceiveRequestAsync(serverUdpClient);
+                    await ReceiveRequestAsync(udpClient);
                 }
                 catch (ObjectDisposedException)
                 {
                     // socket has been closed
                     break;
                 }
-                catch (Exception) {}
+                catch (ProtocolViolationException)
+                {
+                    // message is not for us, keep listening
+                }
+                catch (Exception)
+                {
+                    // always yield, otherwise an error which repeats
+                    // immediately would freeze the main thread.
+                    await Task.Delay(ListenErrorDelayMs);
+                }
             }
         }
 
@@ -200,6 +217,10 @@ namespace Mirror.Discovery
             // average time for UdpClient.Available : 10 us
 
             UdpReceiveResult udpReceiveResult = await udpClient.ReceiveAsync();
+
+            // the request may arrive while we are shutting down.
+            // there is no socket to reply with anymore.
+            if (udpClient != serverUdpClient) return;
 
             using (NetworkReaderPooled networkReader = NetworkReaderPool.Get(udpReceiveResult.Buffer))
             {
@@ -362,11 +383,14 @@ namespace Mirror.Discovery
             // Prior to this fix, if you cancel the discovery search. It crashes the
             // thread, and is super noisy in the output. As well as causes issues on
             // the quest.
-            while (clientUdpClient != null)
+            //
+            // Only listen on the socket we started with, see ServerListenAsync.
+            UdpClient udpClient = clientUdpClient;
+            while (udpClient != null && udpClient == clientUdpClient)
             {
                 try
                 {
-                    await ReceiveGameBroadcastAsync(clientUdpClient);
+                    await ReceiveGameBroadcastAsync(udpClient);
                 }
                 catch (ObjectDisposedException)
                 {
@@ -375,7 +399,11 @@ namespace Mirror.Discovery
                 }
                 catch (Exception ex)
                 {
+                    // closing the socket may fail the pending receive, no problem
+                    if (udpClient != clientUdpClient) return;
+
                     Debug.LogException(ex);
+                    await Task.Delay(ListenErrorDelayMs);
                 }
             }
         }
