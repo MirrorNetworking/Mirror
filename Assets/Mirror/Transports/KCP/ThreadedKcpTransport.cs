@@ -210,7 +210,16 @@ namespace kcp2k
         // process outgoing in late update
         protected override void ThreadedServerLateUpdate() => server.TickOutgoing();
 
-        protected override void ThreadedShutdown() {}
+        // close the sockets when the worker thread ends.
+        // OnApplicationQuit order is undefined: if the thread ends before
+        // NetworkManager stops the server, then DoServerStop is never processed
+        // and the port would remain in use until the Editor is restarted.
+        // https://github.com/MirrorNetworking/Mirror/issues/4135
+        protected override void ThreadedShutdown()
+        {
+            server.Stop();
+            client.Disconnect();
+        }
 
         // max message size
         public override int GetMaxPacketSize(int channelId = Channels.Reliable)
