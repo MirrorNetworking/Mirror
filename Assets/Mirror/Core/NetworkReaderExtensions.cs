@@ -99,6 +99,10 @@ namespace Mirror
                 throw new EndOfStreamException($"NetworkReader attempted to allocate {count} bytes, which is larger than the allowed limit of {NetworkReader.AllocationLimit} bytes.");
             }
 
+            // Check before allocating the destination, even for counts below AllocationLimit.
+            if (count > reader.Remaining)
+                throw new EndOfStreamException($"ReadBytes requested {count} bytes, but only {reader.Remaining} remain.");
+
             byte[] bytes = new byte[count];
             reader.ReadBytes(bytes, count);
             return bytes;
