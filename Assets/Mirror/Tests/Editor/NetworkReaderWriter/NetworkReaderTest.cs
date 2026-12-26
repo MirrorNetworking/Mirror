@@ -62,6 +62,18 @@ namespace Mirror.Tests.NetworkReaderWriter
         }
 
         [Test]
+        public void ReadBytes_CountExceedsRemaining()
+        {
+            NetworkReader reader = new NetworkReader(new byte[] { 1, 2, 3 });
+            reader.ReadByte();
+
+            EndOfStreamException error = Assert.Throws<EndOfStreamException>(() => reader.ReadBytes(3));
+            StringAssert.Contains("only 2 remain", error.Message);
+            Assert.That(reader.Position, Is.EqualTo(1));
+            Assert.That(reader.ReadBytes(2), Is.EqualTo(new byte[] { 2, 3 }));
+        }
+
+        [Test]
         public void ReadBytes_CountTooBig()
         {
             // calling ReadBytes with a count bigger than what is in Reader
