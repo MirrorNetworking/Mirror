@@ -429,6 +429,14 @@ namespace Mirror
             // only set if not empty. fixes https://github.com/vis2k/Mirror/issues/2765
             if (!string.IsNullOrWhiteSpace(path))
             {
+                // only record Undo if the assetId actually changes.
+                // OnValidate runs for loaded prefabs after every domain reload,
+                // and while an Undo record is pending, uGUI records its layout
+                // pass too. that would dirty the open scene without any edits.
+                Guid guid = new Guid(AssetDatabase.AssetPathToGUID(path));
+                uint newAssetId = AssetGuidToUint(guid);
+                if (_assetId == newAssetId) return;
+
                 // if we generate the assetId then we MUST be sure to set dirty
                 // in order to save the prefab object properly. otherwise it
                 // would be regenerated every time we reopen the prefab.
@@ -441,8 +449,7 @@ namespace Mirror
                 Undo.RecordObject(this, "Assigned AssetId");
 
                 // uint before = _assetId;
-                Guid guid = new Guid(AssetDatabase.AssetPathToGUID(path));
-                assetId = AssetGuidToUint(guid);
+                assetId = newAssetId;
                 // if (_assetId != before) Debug.Log($"Assigned assetId={assetId} to {name}");
             }
         }
